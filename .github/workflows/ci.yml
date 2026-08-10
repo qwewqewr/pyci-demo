@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.12.3"
+
+jobs:
+  gates:
+    name: gates (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: sync (--locked fails if the lock drifted)
+        run: uv sync --locked --python ${{ matrix.python-version }}
+      - name: ruff
+        run: uv run --locked --python ${{ matrix.python-version }} ruff check --output-format=github .
+      - name: mypy (strict)
+        run: uv run --locked --python ${{ matrix.python-version }} mypy src tests
+      - name: pytest (branch coverage, warnings as errors)
+        run: >
+          uv run --locked --python ${{ matrix.python-version }}
+          pytest -W error::DeprecationWarning
+          --junitxml=junit-${{ matrix.python-version }}.xml
+          --cov=pyci_demo --cov-branch --cov-report=xml:coverage-${{ matrix.python-version }}.xml
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.python-version }}
+          path: |
+            junit-${{ matrix.python-version }}.xml
+            coverage-${{ matrix.python-version }}.xml
+
+  floors:
+    name: lowest-direct (proves the declared floors)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv run --resolution lowest-direct --python 3.12 pytest -q
+
+  freethreaded:
+    name: free-threaded probe (lessons 17 and 30)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: identity and CPU scaling on the free-threaded build
+        run: |
+          uv python install 3.14.7+freethreaded
+          uv run --python 3.14.7+freethreaded --no-project python - <<'PY'
+          import os, sys, sysconfig, time
+          from concurrent.futures import ThreadPoolExecutor
+          print("FT_VERSION      ", sys.version.split()[0])
+          print("FT_GIL_ENABLED  ", sys._is_gil_enabled())
+          print("FT_GIL_DISABLED ", sysconfig.get_config_var("Py_GIL_DISABLED"))
+          print("FT_EXT_SUFFIX   ", sysconfig.get_config_var("EXT_SUFFIX"))
+          print("FT_SOABI        ", sysconfig.get_config_var("SOABI"))
+          print("FT_CACHE_TAG    ", sys.implementation.cache_tag)
+          def cpu(n=6_000_000):
+              t = 0
+              for i in range(n):
+                  t += i * i
+              return t
+          t0 = time.perf_counter(); [cpu() for _ in range(4)]; seq = time.perf_counter() - t0
+          t0 = time.perf_counter(); list(ThreadPoolExecutor(4).map(lambda _: cpu(), range(4))); thr = time.perf_counter() - t0
+          print(f"FT_CPU_SEQUENTIAL {seq:.2f}s")
+          print(f"FT_CPU_4_THREADS  {thr:.2f}s")
+          print(f"FT_SPEEDUP        {seq/thr:.2f}x")
+          print("FT_CPU_COUNT    ", os.cpu_count())
+          PY
+
+  build:
+    name: build and inspect the artefact
+    runs-on: ubuntu-latest
+    needs: [gates]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv build
+      - name: inspect the wheel
+        run: |
+          ls -l dist
+          python - <<'PY'
+          import glob, zipfile
+          w = glob.glob("dist/*.whl")[0]
+          z = zipfile.ZipFile(w)
+          print("WHEEL_NAME", w)
+          print("WHEEL_MEMBERS", z.namelist())
+          print("--- METADATA ---")
+          print(z.read([n for n in z.namelist() if n.endswith("METADATA")][0]).decode())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/

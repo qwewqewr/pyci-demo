@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling==1.31.0", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pyci-demo-vot73"
+dynamic = ["version"]
+description = "Sample library for the Python theory series CI lessons"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["packaging>=24"]
+
+[tool.hatch.version]
+source = "vcs"
+
+[project.scripts]
+pyci-demo = "pyci_demo.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.1.1", "pytest-cov==7.1.0", "mypy==2.3.0", "ruff==0.16.2"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[tool.ruff]
+target-version = "py312"
