@@ -9,3 +9,10 @@ from pyci_demo import classify
 )
 def test_classify(value: int, expected: str) -> None:
     assert classify(value) == expected
+
+
+def test_deprecation_leaks() -> None:
+    import warnings
+
+    warnings.warn("removed in 2.0", DeprecationWarning, stacklevel=2)
+    assert True
