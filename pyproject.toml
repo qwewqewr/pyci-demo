@@ -14,6 +14,9 @@ dependencies = ["packaging>=24"]
 [tool.hatch.version]
 source = "vcs"
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/pyci_demo"]
+
 [project.scripts]
 pyci-demo = "pyci_demo.cli:main"
 
